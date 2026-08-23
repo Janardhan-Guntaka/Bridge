@@ -2,7 +2,7 @@
 
 Living status and roadmap for Bridge. Replaces the old `STATUS.md`, which had drifted badly out of date (it claimed `mobile/` was an empty placeholder when the app is in fact fully built).
 
-**Last updated:** 2026-08-22 — first commit after the Supabase migration.
+**Last updated:** 2026-08-23 — docs hosted-only; ready to wire and test the API.
 
 Read alongside [CLAUDE.md](./CLAUDE.md) (architecture rules), [ARCHITECTURE.md](./ARCHITECTURE.md) (system design), [DATABASE_ARCHITECTURE_SECURITY_REVIEW.md](./DATABASE_ARCHITECTURE_SECURITY_REVIEW.md) (SEC-01–SEC-22), and [SETUP.md](./SETUP.md) (getting it running).
 
@@ -18,7 +18,9 @@ Read alongside [CLAUDE.md](./CLAUDE.md) (architecture rules), [ARCHITECTURE.md](
 | `inngest/` — 3 background jobs | ✅ Written, ⚠️ never run |
 | `mobile/` — Expo SDK 52 app | ✅ 14 screens fully implemented, ⚠️ never run (deps not installed) |
 | Auth | ✅ Email + password. ❌ Google OAuth and phone OTP claimed in ARCHITECTURE.md but not built |
-| Deployment | ❌ Nothing deployed. Vercel project not linked |
+| Deployment | ❌ Nothing deployed. Vercel project not linked, CLI not installed |
+| Backend `.env` | 🟡 Upstash filled; Supabase keys + secrets still needed |
+| Git | ✅ Pushed to `github.com/Janardhan-Guntaka/Bridge` (branch `master`) |
 | Tests / lint | ❌ None. `typecheck` is the only automated check |
 | Observability | ❌ Sentry/Axiom/PostHog named in docs, no code |
 
@@ -26,22 +28,57 @@ The headline: **a lot is built, and almost none of it has been executed.** The i
 
 ---
 
-## Immediate next steps
+## ▶ Start here — next session
 
-1. ✅ Env templates + `SETUP.md` so two people can onboard
-2. ✅ First git commit and push
-3. ⬜ Backend `.env` — needs an **Upstash account** (blocking, see B1) and the service-role key
-4. ⬜ Run `vercel dev`, test all 12 routes, prove the full ping lifecycle: create → like → invite → confirm
-5. ⬜ Install `mobile/` deps, run the app against local API, test login end-to-end
-6. ⬜ Then: deploy decision (see Open decisions)
+**Goal: prove the stack runs end-to-end.** Order matters — the app already exists and depends on the API, so debugging through the UI means guessing which layer broke. `curl` tells you exactly which one.
+
+1. ⬜ **Finish `.env`.** Present: `UPSTASH_*`. Still needed:
+   - `SUPABASE_URL`, `SUPABASE_ANON_KEY` — retrievable via Supabase MCP
+   - **`SUPABASE_SERVICE_ROLE_KEY` — must be pasted by hand**; MCP cannot retrieve it. Dashboard → `bridge-test` → Settings → API → `service_role`
+   - `CRON_SECRET`, `ADMIN_BASIC_AUTH`, `SUPABASE_WEBHOOK_SECRET` — generate locally (`openssl rand -hex 32`)
+   - `INNGEST_*` — leave blank. `/api/health` reporting `queue: down` is expected, and blocks nothing but background jobs
+2. ⬜ `npm i -g vercel` — `npm run dev` *is* `vercel dev`, so it won't start without the CLI
+3. ⬜ **Fix the two bugs sitting in the test path** — onboarding loop (#3) and Android SecureStore (#4) below. Both would otherwise surface as confusing auth failures during step 5
+4. ⬜ **Test the API with curl**, in dependency order:
+   `/api/health` → create 2 fresh users via the real signup flow → `/api/feed` (anon, then authed) → full lifecycle `create → like → invite → confirm` → idempotency replay → `/api/cron/*` → `/api/admin/reports`
+   Verify row-level effects with MCP `execute_sql`, not just HTTP status codes
+5. ⬜ **Run the app** — `cd mobile && npm install` (never installed), set `mobile/.env`, walk signup → onboarding → feed → create → like → invite → confirm → chat
+6. ⬜ **Deploy to Vercel** last. The payoff is an `https://` URL that removes LAN-IP and cleartext-traffic friction on a physical phone. Deliberately last: iterating on a deployed function is far slower than local, and there are known bugs to find first
+
+**Two things that will look like bugs but aren't:**
+- **The feed returns empty.** The only ping in the database is `completed` and expired. Correct behavior.
+- **`/api/cron/reminders` matches nothing.** That one *is* a real bug — see #1 below.
+
+### Decisions already made (don't re-litigate)
+- Fresh test users via the real signup flow — the existing 3 have unknown passwords
+- Upstash account created; credentials live in `.env`
+- Fix bugs as we hit them, rather than log-and-defer
+- `bridge-test` stays the live project; no prod cutover yet
+- Node runtime (`@vercel/node@5.1.8`), not Edge — the service-role client and Inngest both need full Node
+
+---
+
+## Session log
+
+**2026-08-23**
+- Dropped the local Supabase stack from all docs and scripts — hosted-only now. This surfaced a real bug: `db:types` ran `--local`, so it would have generated `types/supabase.ts` from a stack we no longer run, silently producing types that don't match the real database. Now `--linked`. Also removed `db:start`/`db:reset`, added `db:link`.
+- `mobile/README.md` had been telling people to get their anon key from `supabase status` — that would have handed them the local demo key.
+- Mapped the full API request/response contract. Two non-obvious behaviors: **auth runs before Zod on every route except `/api/feed`** (a bad token returns 401, never 400), and **`Idempotency-Key` is a "seen this key" gate, not a response cache** — a replay returns `{success:true, duplicate:true}`, never the original body or the created resource.
+- Confirmed live DB state: `on_auth_user_created` → `handle_new_user` trigger exists (profiles auto-create on signup); 3 test users are email-confirmed but their passwords are unknown; no profile has `location` set and all `interests` are empty, so distance and interest scoring stay untested until seeded.
+- Caught real Upstash credentials in `.env.example` (a tracked, pushed file) before they reached a commit. Moved to `.env`. Nothing leaked.
+
+**2026-08-22**
+- First commit ever — the repo had zero commits; all 94 files were untracked working tree. Pushed to `git@github.com:Janardhan-Guntaka/Bridge.git`.
+- Wrote `SETUP.md`, this file, and rewrote both `.env.example` templates with per-variable guidance for cofounder onboarding.
+- Deleted `STATUS.md` — badly stale (it claimed `mobile/` was an empty placeholder when the app is fully built) — and repaired the links it left dangling.
 
 ---
 
 ## Blockers
 
-**B1 — Upstash Redis is required, not optional.**
-`checkIdempotency()` in `lib/redis.ts:48` calls `getRedis()` *outside* its try/catch, and that throws when `UPSTASH_*` is unset. Every mutating route runs it whenever the client sends an `Idempotency-Key` header — which `mobile/lib/api.ts` always does. Without an Upstash account, `/api/events/create`, `/like`, and `/confirm` all return 500. `cacheGet`/`cacheSet` swallow errors; this one doesn't.
-→ Either create the account, or make `checkIdempotency` degrade gracefully like the cache functions do.
+*None currently blocking.* B1 (Upstash) is resolved — the account exists and credentials are in `.env`.
+
+Note the underlying fragility remains: `checkIdempotency()` in `lib/redis.ts:48` calls `getRedis()` *outside* its try/catch, so it throws when `UPSTASH_*` is unset — unlike `cacheGet`/`cacheSet`, which swallow errors. A Redis outage in production still 500s every write route. Worth hardening (see bug #6).
 
 **B2 — Vercel CLI not installed.** `npm run dev` *is* `vercel dev`. `npm i -g vercel`.
 
@@ -157,3 +194,14 @@ Once the lifecycle is proven working end-to-end:
 2. **Test vs prod Supabase** — `bridge-test` is currently the only project and holds test rows. A `bridge-prod` cutover needs the migration drift resolved first. *Deferred.*
 3. **Rate limiting** — build it, or drop the claim from `ARCHITECTURE.md`.
 4. **CI** — no tests exist. At minimum, typecheck on PR.
+
+Note on (1): the app's 14 screens are already built, so this is *not* a "build the frontend" decision — it's only about whether a browser-testable surface is worth adding alongside the mobile app.
+
+---
+
+## Repo housekeeping
+
+- ⬜ **Confirm the GitHub repo is private.** It contains the full schema, RLS policies, and a security review naming open issues (SEC-12, SEC-19, SEC-22).
+- ⬜ **Add cofounder as a collaborator.** They then clone and follow [SETUP.md](./SETUP.md).
+- ⬜ **Rename `master` → `main`.** The default branch is `master` while the repo's main branch is `main`. Cheap to fix now, with only two commits of history.
+- ⬜ **Never put real values in `.env.example`** — it is tracked and pushed. Real values go in `.env`, which is gitignored. (Caught once already; nothing leaked.)
