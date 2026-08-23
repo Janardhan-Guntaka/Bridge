@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "regions": ["iad1"],
+  "functions": {
+    "api/**/*.ts": {
+      "runtime": "@vercel/node@5.1.8"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/inngest",
+      "destination": "/api/inngest"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/reminders",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/ratings",
+      "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/cron/trust-decay",
+      "schedule": "0 0 1 * *"
+    }
+  ]
+}

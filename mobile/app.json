@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "Bridge",
+    "slug": "bridge",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "bridge",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.bridge.pings",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Bridge uses your location to show nearby Pings."
+      }
+    },
+    "android": {
+      "package": "com.bridge.pings",
+      "permissions": ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Bridge uses your location to show nearby Pings."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
