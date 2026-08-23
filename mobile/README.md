@@ -11,19 +11,21 @@ It never ships `SUPABASE_SERVICE_ROLE_KEY`. JWT is stored in `expo-secure-store`
 
 ## Setup
 
-1. Copy env and fill values from local Supabase (`supabase status`) plus the API origin:
+1. Copy env and fill in the values (each is commented in the template):
 
 ```bash
 cp mobile/.env.example mobile/.env
 ```
 
-| Variable | Local default |
+| Variable | Value |
 |---|---|
-| `EXPO_PUBLIC_SUPABASE_URL` | `http://127.0.0.1:54321` |
-| `EXPO_PUBLIC_SUPABASE_ANON_KEY` | anon key from `supabase status` |
+| `EXPO_PUBLIC_SUPABASE_URL` | Hosted project URL — same as the backend's `SUPABASE_URL` |
+| `EXPO_PUBLIC_SUPABASE_ANON_KEY` | anon / public key — same as the backend's `SUPABASE_ANON_KEY` |
 | `EXPO_PUBLIC_API_URL` | `http://localhost:3000` (Android emulator: `http://10.0.2.2:3000`; physical device: your LAN IP) |
 
-2. From the repo root, install workspaces and start the API + database (see root README).
+Everything here is inlined into the app bundle and therefore public — never put a secret in this file.
+
+2. From the repo root, install workspaces and start the API (see [SETUP.md](../SETUP.md)). The database is hosted; there is no local stack to start.
 
 3. Start Expo:
 

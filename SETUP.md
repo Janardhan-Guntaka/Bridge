@@ -55,21 +55,20 @@ Some notes that will save you time:
 
 ## 4. Database
 
+**The database is hosted on Supabase. We do not run a local Postgres stack** — no Docker, no `supabase start`. Setting `SUPABASE_URL` and the keys in step 3 is all the API needs.
+
 The schema lives in `supabase/migrations/` and is append-only — add a new migration, never edit an applied one.
 
-**To run against a hosted Supabase project** (what the team currently does), just point `SUPABASE_URL` at it. Nothing else to do.
-
-**To run Postgres locally:**
+Link the CLI to the project once, so type generation knows where to look:
 
 ```bash
-npm run db:start     # starts Postgres, Auth, Realtime, Studio in Docker
-npm run db:reset     # applies every migration in supabase/migrations/
+npm run db:link      # select the project when prompted
 npm run db:types     # regenerate types/supabase.ts — run after any schema change
 ```
 
-> ⚠️ **Known gap:** the hosted project currently has migrations applied that have no matching file in `supabase/migrations/`, so `db:reset` does **not** reproduce the hosted schema exactly. See `continuous_plan.md` for the details and the fix. Until that's resolved, prefer the hosted project for anything you intend to trust.
+> ⚠️ **Do not run `supabase db push`.** The hosted project has migrations applied that have no matching file in `supabase/migrations/` — 15 applied remotely, 10 files on disk. A push would treat the 10 local files as unapplied and try to re-create schema that already exists. Recovering those five files is the top item in `continuous_plan.md`; until it's done, schema changes go through review rather than the CLI.
 
-There is no seed data — a fresh `db:reset` gives you empty tables.
+Because everyone shares one hosted database, **your test data is visible to your teammates** and their changes affect you. Be deliberate about what you write.
 
 ---
 

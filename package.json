@@ -9,9 +9,8 @@
     "dev": "vercel dev",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "db:start": "supabase start",
-    "db:reset": "supabase db reset",
-    "db:types": "supabase gen types typescript --local > types/supabase.ts"
+    "db:link": "supabase link",
+    "db:types": "supabase gen types typescript --linked > types/supabase.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

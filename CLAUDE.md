@@ -17,9 +17,8 @@ Root workspace (backend):
 npm install
 npm run dev          # vercel dev — serves api/* at localhost:3000
 npm run typecheck    # tsc --noEmit (also `npm run build`, same command)
-npm run db:start     # supabase start (local Postgres/Auth/Realtime/Studio)
-npm run db:reset     # supabase db reset — applies all migrations in supabase/migrations/
-npm run db:types     # supabase gen types typescript --local > types/supabase.ts
+npm run db:link      # supabase link — point the CLI at the hosted project (once)
+npm run db:types     # supabase gen types typescript --linked > types/supabase.ts
 ```
 There is no test suite or lint script currently configured.
 

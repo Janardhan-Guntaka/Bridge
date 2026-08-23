@@ -37,20 +37,24 @@ cp mobile/.env.example mobile/.env
 Each variable is commented with where to find its value. Note that Upstash is
 required, not optional — see [SETUP.md](./SETUP.md) for why.
 
-### 3. Start local Supabase
+### 3. Link the Supabase project
+
+The database is **hosted** — there is no local Postgres stack. Point the CLI at
+the project once:
 
 ```bash
-npm run db:start
-npm run db:reset
+npm run db:link
 ```
-
-This applies all migrations in `supabase/migrations/` (including ephemeral TTL + pg_cron).
 
 ### 4. Generate TypeScript types (after schema changes)
 
 ```bash
-npm run db:types
+npm run db:types    # regenerates types/supabase.ts from the linked project
 ```
+
+> ⚠️ Do **not** run `supabase db push` yet. The hosted project has migrations
+> applied that have no matching file in `supabase/migrations/`, so a push would
+> try to re-apply schema that already exists. See `continuous_plan.md`.
 
 ### 5. Run API locally
 

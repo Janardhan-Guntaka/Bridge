@@ -105,9 +105,11 @@ The hosted project has **15** applied migrations; `supabase/migrations/` has **1
 - `advisor_cleanup_legacy_search_path`
 - `fix_protect_triggers_use_bypassrls` ← the `rolbypassrls` fix CLAUDE.md documents at length, with **no file backing it**
 
-`npm run db:reset` therefore cannot reproduce the hosted schema. Recover the SQL from `supabase_migrations.schema_migrations` into real files, and switch to `supabase db push` for all future changes.
+The migration files therefore no longer describe the hosted schema. Concretely: `supabase db push` is **unsafe to run** — it would treat all 10 local files as unapplied and try to re-create objects that already exist. Recover the SQL from `supabase_migrations.schema_migrations` into real files that match the remote versions, then `db push` becomes usable again for all future changes.
 
-**No seed data.** Every `db:reset` gives empty tables, so local dev starts with nothing to look at.
+Until that's fixed, schema changes have no safe CLI path — they go through MCP or the dashboard, which is how the drift happened in the first place. This is why it's the top debt item.
+
+**No seed data**, and no local stack to seed — the team works against one shared hosted database, so test rows are visible to everyone.
 
 **Migration naming is inconsistent** — the first five use a `YYYYMMDD00000N` counter, the rest real timestamps. Ordering still works.
 
