@@ -44,14 +44,21 @@ export function feedCacheKey(lat: number, lng: number, category?: string | null)
 /**
  * Returns true if this is a duplicate request (already processed).
  * Returns false and marks the key if this is the first request.
+ * Degrades to "not a duplicate" when Redis is unreachable/unconfigured,
+ * matching cacheGet/cacheSet's fail-open behavior — losing idempotency
+ * protection is preferable to every write route 500ing.
  */
 export async function checkIdempotency(key: string): Promise<boolean> {
   const redisKey = `idempotency:${key}`;
-  const existing = await getRedis().get(redisKey);
-  if (existing) return true;
+  try {
+    const existing = await getRedis().get(redisKey);
+    if (existing) return true;
 
-  await getRedis().set(redisKey, "1", { ex: IDEMPOTENCY_TTL, nx: true });
-  return false;
+    await getRedis().set(redisKey, "1", { ex: IDEMPOTENCY_TTL, nx: true });
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export async function pingRedis(): Promise<boolean> {
