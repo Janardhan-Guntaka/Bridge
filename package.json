@@ -22,10 +22,15 @@
   "devDependencies": {
     "@types/node": "^22.13.10",
     "@vercel/node": "^5.1.8",
+    "dotenv": "^17.4.2",
+    "tsx": "^4.23.12",
     "typescript": "^5.8.2",
     "vercel": "^41.4.0"
   },
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "react": "19.1.0"
   }
 }
