@@ -85,7 +85,7 @@ RETURNS TABLE (
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
   SELECT
     e.id,
@@ -287,7 +287,7 @@ CREATE OR REPLACE FUNCTION public.create_event_ping(
 RETURNS public.events
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_event public.events%ROWTYPE;

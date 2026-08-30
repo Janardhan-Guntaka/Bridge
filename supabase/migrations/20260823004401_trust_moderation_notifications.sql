@@ -146,4 +146,4 @@ CREATE POLICY notifications_select_own ON public.notifications
 CREATE POLICY notifications_update_own ON public.notifications
   FOR UPDATE USING (auth.uid() = user_id);
 
--- audit_log: service role only (no user policies)
+-- audit_log: service role only (no user policies);

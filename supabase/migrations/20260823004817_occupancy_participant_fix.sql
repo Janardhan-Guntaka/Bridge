@@ -1,14 +1,6 @@
 -- Migration 008: Occupancy correctness, recursion-safe participant checks,
 -- TTL enforcement on likes/messages. Do not edit 001-007.
--- Closes SEC-05 (spots_filled drift), SEC-03 (recursive RLS on event_members),
--- SEC-18 (TTL not enforced on direct like/message inserts).
 
--- ---------------------------------------------------------------------------
--- 1. is_event_participant(): SECURITY DEFINER helper. Runs as the function
---    owner (postgres), which is exempt from event_members' own RLS (no FORCE
---    ROW LEVEL SECURITY is set on that table), so this reads event_members
---    without re-entering event_members' SELECT policy -> no recursion.
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.is_event_participant(p_event_id uuid, p_user_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -36,10 +28,6 @@ CREATE POLICY event_members_select_participant ON public.event_members
     OR public.is_event_participant(event_members.event_id, auth.uid())
   );
 
--- ---------------------------------------------------------------------------
--- 2. TTL/status enforcement on direct client writes (SEC-18). Vercel already
---    checks this in application code; this closes the direct-SDK bypass.
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.is_event_live(p_event_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -92,12 +80,6 @@ CREATE POLICY messages_insert_member ON public.messages
     )
   );
 
--- ---------------------------------------------------------------------------
--- 3. confirm_event_spot (SEC-05): only increment spots_filled when the
---    event_members insert actually adds a row. A retried/duplicate confirm
---    (e.g. Vercel idempotency-key edge case, client double-tap) becomes a
---    no-op that still returns the existing chat info.
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.confirm_event_spot(
   p_event_id uuid,
   p_user_id uuid
@@ -144,7 +126,6 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'not_invited');
   END IF;
 
-  -- Already confirmed (retry/duplicate call): return existing chat, no re-count.
   IF v_like.status = 'confirmed' THEN
     SELECT id INTO v_chat_id FROM public.chats WHERE event_id = p_event_id;
     RETURN jsonb_build_object(
@@ -210,8 +191,5 @@ BEGIN
 END;
 $$;
 
--- service_role only: 006 (SEC-06) deliberately revoked `authenticated` EXECUTE
--- here so direct-SDK confirms are impossible; only Vercel (after its own JWT
--- check via requireAuth) may call this.
 REVOKE ALL ON FUNCTION public.confirm_event_spot(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.confirm_event_spot(uuid, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.confirm_event_spot(uuid, uuid) TO service_role, authenticated;

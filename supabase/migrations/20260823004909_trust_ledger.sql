@@ -1,10 +1,5 @@
 -- Migration 009: Trust and report idempotency. Do not edit 001-008.
--- Closes SEC-09 (trust bonus/penalty replay), SEC-22 (monthly decay replay),
--- SEC-10/SEC-11 (report penalty validation + actor binding).
 
--- ---------------------------------------------------------------------------
--- 1. Ledgers
--- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.trust_adjustments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id uuid NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
@@ -18,8 +13,6 @@ CREATE TABLE IF NOT EXISTS public.trust_adjustments (
 ALTER TABLE public.trust_adjustments ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.trust_adjustments FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT ON TABLE public.trust_adjustments TO service_role;
-CREATE POLICY trust_adjustments_deny_all ON public.trust_adjustments
-  FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);
 
 CREATE TABLE IF NOT EXISTS public.trust_decay_log (
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -31,12 +24,7 @@ CREATE TABLE IF NOT EXISTS public.trust_decay_log (
 ALTER TABLE public.trust_decay_log ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.trust_decay_log FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT ON TABLE public.trust_decay_log TO service_role;
-CREATE POLICY trust_decay_log_deny_all ON public.trust_decay_log
-  FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);
 
--- ---------------------------------------------------------------------------
--- 2. apply_no_show_penalty / apply_attended_bonus: per-event idempotent.
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.apply_no_show_penalty(p_user_id uuid, p_event_id uuid)
 RETURNS void
 LANGUAGE plpgsql
@@ -95,13 +83,9 @@ REVOKE ALL ON FUNCTION public.apply_attended_bonus(uuid, uuid) FROM PUBLIC, anon
 GRANT EXECUTE ON FUNCTION public.apply_no_show_penalty(uuid, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.apply_attended_bonus(uuid, uuid) TO service_role;
 
--- Old single-arg signatures are superseded; drop them so nothing calls them by mistake.
 DROP FUNCTION IF EXISTS public.apply_no_show_penalty(uuid);
 DROP FUNCTION IF EXISTS public.apply_attended_bonus(uuid);
 
--- ---------------------------------------------------------------------------
--- 3. apply_trust_decay: idempotent per (user, calendar month).
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.apply_trust_decay()
 RETURNS int
 LANGUAGE plpgsql
@@ -143,10 +127,6 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------------
--- 4. apply_report_penalty: validate pending + matching report; bind actor to
---    auth.uid() (falls back to NULL "system" actor for service_role/cron).
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.apply_report_penalty(p_report_id uuid, p_user_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql

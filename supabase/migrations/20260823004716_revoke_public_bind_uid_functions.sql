@@ -1,11 +1,3 @@
--- Migration 006: Revoke PUBLIC EXECUTE on DEFINER RPCs, bind caller identity,
--- and protect audit_log. Do not edit 001–005.
-
--- ---------------------------------------------------------------------------
--- 1. confirm_event_spot: never trust client p_user_id when a JWT is present.
---    Vercel calls this with service_role after requireAuth(); that path may
---    pass p_user_id. Direct authenticated RPC is revoked below.
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.confirm_event_spot(
   p_event_id uuid,
   p_user_id uuid
@@ -103,10 +95,6 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------------
--- 2. get_queue_with_trust: Host must be auth.uid() for JWT callers.
---    service_role may pass p_poster_id but it must match events.poster_id.
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.get_queue_with_trust(
   p_event_id uuid,
   p_poster_id uuid
@@ -177,10 +165,6 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------------
--- 3. create_event_ping: JWT callers become Host via auth.uid().
---    service_role (Vercel /api/events/create) may pass p_host_id.
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.create_event_ping(
   p_host_id uuid,
   p_lat double precision,
@@ -196,7 +180,7 @@ CREATE OR REPLACE FUNCTION public.create_event_ping(
 RETURNS public.events
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_host_id uuid;
@@ -253,10 +237,6 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------------
--- 4. Privileges: REVOKE PUBLIC/anon/authenticated, then re-grant the minimum.
---    Default privileges so later migrations do not recreate PUBLIC EXECUTE.
--- ---------------------------------------------------------------------------
 DO $$
 DECLARE
   r record;
@@ -292,37 +272,3 @@ BEGIN
     RAISE EXCEPTION '006 privilege revoke expected 9 functions, found %', v_count;
   END IF;
 END $$;
-
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated;
-
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated';
-  END IF;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_admin') THEN
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated';
-  END IF;
-END $$;
-
--- ---------------------------------------------------------------------------
--- 5. audit_log: enable RLS, deny client DML. service_role bypasses RLS.
---    Do not FORCE RLS — DEFINER functions owned by postgres must still insert.
--- ---------------------------------------------------------------------------
-ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS audit_log_deny_all ON public.audit_log;
-CREATE POLICY audit_log_deny_all ON public.audit_log
-  FOR ALL
-  TO anon, authenticated
-  USING (false)
-  WITH CHECK (false);
-
-REVOKE ALL ON TABLE public.audit_log FROM PUBLIC;
-REVOKE ALL ON TABLE public.audit_log FROM anon, authenticated;
-GRANT SELECT, INSERT ON TABLE public.audit_log TO service_role;

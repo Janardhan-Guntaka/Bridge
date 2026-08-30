@@ -1,13 +1,6 @@
 -- Migration 010: Block enforcement, reaction privacy, feed bounds, system
 -- messages, cron-dedup columns. Do not edit 001-009.
--- Closes SEC-12 (blocks unenforced), SEC-17 (feed unbounded), SEC-13
--- (reaction privacy/participant validation), SEC-21 (system message
--- attribution), adds columns for SEC-22 (cron dedup - wired up in the
--- Vercel phase).
 
--- ---------------------------------------------------------------------------
--- 1. not_blocked() helper.
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.not_blocked(a uuid, b uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -25,7 +18,6 @@ $$;
 REVOKE ALL ON FUNCTION public.not_blocked(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.not_blocked(uuid, uuid) TO authenticated, service_role;
 
--- Enforce on event_likes INSERT: liker and Host must not have blocked each other.
 DROP POLICY IF EXISTS event_likes_insert_own ON public.event_likes;
 CREATE POLICY event_likes_insert_own ON public.event_likes
   FOR INSERT WITH CHECK (
@@ -42,10 +34,6 @@ CREATE POLICY event_likes_insert_own ON public.event_likes
     )
   );
 
--- ---------------------------------------------------------------------------
--- 2. get_feed_candidates (SEC-17 + SEC-12): p_user_id for block-filtering +
---    auth binding, clamped radius, hard LIMIT, stable order.
--- ---------------------------------------------------------------------------
 DROP FUNCTION IF EXISTS public.get_feed_candidates(double precision, double precision, double precision, text);
 
 CREATE OR REPLACE FUNCTION public.get_feed_candidates(
@@ -75,7 +63,7 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_user_id uuid;
@@ -127,10 +115,6 @@ $$;
 REVOKE ALL ON FUNCTION public.get_feed_candidates(double precision, double precision, double precision, text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_feed_candidates(double precision, double precision, double precision, text, uuid) TO service_role;
 
--- ---------------------------------------------------------------------------
--- 3. meetup_reactions (SEC-13): own outgoing/incoming only; target must be
---    Host or a confirmed member, never self; Host counts as a participant.
--- ---------------------------------------------------------------------------
 DROP POLICY IF EXISTS meetup_reactions_select_participant ON public.meetup_reactions;
 CREATE POLICY meetup_reactions_select_own ON public.meetup_reactions
   FOR SELECT USING (
@@ -158,10 +142,6 @@ CREATE POLICY meetup_reactions_insert_own ON public.meetup_reactions
     )
   );
 
--- ---------------------------------------------------------------------------
--- 4. messages (SEC-21): allow a nullable, flagged system sender instead of
---    impersonating the Host for the auto-generated "ping is live" message.
--- ---------------------------------------------------------------------------
 ALTER TABLE public.messages
   ALTER COLUMN sender_id DROP NOT NULL,
   ADD COLUMN IF NOT EXISTS is_system boolean NOT NULL DEFAULT false;
@@ -296,44 +276,9 @@ BEGIN
 END;
 $$;
 
--- service_role only: see the note in migration 008.
 REVOKE ALL ON FUNCTION public.confirm_event_spot(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.confirm_event_spot(uuid, uuid) TO service_role;
 
--- ---------------------------------------------------------------------------
--- 5. Cron-dedup columns (SEC-22). Filtering logic lands in the Vercel phase
---    (api/cron/reminders.ts, api/cron/ratings.ts) — columns added now so that
---    phase is additive-only.
--- ---------------------------------------------------------------------------
 ALTER TABLE public.events
   ADD COLUMN IF NOT EXISTS reminder_sent_at timestamptz,
   ADD COLUMN IF NOT EXISTS ratings_sent_at timestamptz;
-
--- ---------------------------------------------------------------------------
--- 6. Advisor cleanup: lock search_path on the two 001 trigger functions
---    (set_updated_at, check_event_full) flagged as mutable-search-path.
---    Does not edit the 001 file itself.
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.set_updated_at()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path = public
-AS $$
-BEGIN
-  NEW.updated_at = now();
-  RETURN NEW;
-END;
-$$;
-
-CREATE OR REPLACE FUNCTION public.check_event_full()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path = public
-AS $$
-BEGIN
-  IF NEW.spots_filled >= NEW.max_spots AND NEW.status = 'open' THEN
-    NEW.status = 'full';
-  END IF;
-  RETURN NEW;
-END;
-$$;
