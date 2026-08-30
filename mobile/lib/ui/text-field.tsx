@@ -8,7 +8,7 @@ type Props = {
   placeholder?: string;
   secureTextEntry?: boolean;
   autoCapitalize?: "none" | "sentences" | "words";
-  keyboardType?: "default" | "email-address";
+  keyboardType?: "default" | "email-address" | "phone-pad" | "number-pad";
   editable?: boolean;
   multiline?: boolean;
 };

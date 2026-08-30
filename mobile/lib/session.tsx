@@ -16,6 +16,8 @@ type SessionValue = {
   session: Session | null;
   profile: ProfileRow | null;
   accessToken: string | null;
+  /** Every account must verify a phone number before entering the app. */
+  phoneVerified: boolean;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -85,6 +87,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       session,
       profile,
       accessToken: session?.access_token ?? null,
+      phoneVerified: Boolean(session?.user?.phone_confirmed_at),
       refreshProfile,
       signOut: async () => {
         await supabase.auth.signOut();

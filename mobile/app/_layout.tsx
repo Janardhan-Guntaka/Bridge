@@ -14,8 +14,20 @@ import { ScreenState } from "@/lib/ui/screen-state";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
+/**
+ * handle_new_user seeds display_name as 'New user', which is truthy -- so a
+ * plain falsy check let everyone skip onboarding and land in the app unnamed
+ * and with no interests (which is why interest scoring never had data).
+ */
+const PLACEHOLDER_NAME = "New user";
+
+function needsOnboarding(displayName: string | null | undefined): boolean {
+  const name = displayName?.trim();
+  return !name || name === PLACEHOLDER_NAME;
+}
+
 function Gate() {
-  const { ready, session, profile } = useSession();
+  const { ready, session, profile, phoneVerified } = useSession();
   const segments = useSegments();
   const router = useRouter();
 
@@ -25,25 +37,39 @@ function Gate() {
     const root = segments[0];
     const inAuth = root === "(auth)";
     const inOnboarding = root === "onboarding";
+    const inVerifyPhone = root === "verify-phone";
+    // The OAuth deep link lands on /auth/callback; treat it like the auth group
+    // so the Gate moves the user onward once the session is in place.
+    const inOAuthCallback = root === "auth";
 
     if (!session) {
       if (!inAuth) router.replace("/(auth)/sign-in");
       return;
     }
 
-    if (!profile?.display_name) {
+    // Mandatory for every account, whichever method they signed in with.
+    // auth.users.phone is UNIQUE, so this is what enforces one account
+    // per person -- the API refuses writes without it too.
+    if (!phoneVerified) {
+      if (!inVerifyPhone) router.replace("/verify-phone");
+      return;
+    }
+
+    if (needsOnboarding(profile?.display_name)) {
       if (!inOnboarding) router.replace("/onboarding");
       return;
     }
 
-    if (inAuth || inOnboarding) {
+    if (inAuth || inOnboarding || inVerifyPhone || inOAuthCallback) {
       router.replace("/(app)/(tabs)");
     }
-  }, [ready, session, profile?.display_name, segments, router]);
+  }, [ready, session, phoneVerified, profile?.display_name, segments, router]);
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.mist } }}>
       <Stack.Screen name="(auth)" />
+      <Stack.Screen name="auth/callback" />
+      <Stack.Screen name="verify-phone" />
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="(app)" />
     </Stack>

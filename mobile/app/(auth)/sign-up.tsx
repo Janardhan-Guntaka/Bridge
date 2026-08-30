@@ -12,6 +12,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { supabase } from "@/lib/supabase";
 import { color, space, type } from "@/lib/theme";
 import { Button } from "@/lib/ui/button";
+import { SocialAuth } from "@/lib/ui/social-auth";
 import { TextField } from "@/lib/ui/text-field";
 
 export default function SignUpScreen() {
@@ -80,6 +81,7 @@ export default function SignUpScreen() {
               onPress={() => void onSubmit()}
               disabled={busy || !email || password.length < 6}
             />
+            <SocialAuth busy={busy} />
           </View>
           <Link href="/(auth)/sign-in" style={styles.link}>
             Already have an account? Sign in
