@@ -3,11 +3,13 @@ import { getSupabaseWithAuth } from "./supabase-server";
 export interface AuthResult {
   userId: string;
   accessToken: string;
+  /** auth.users.phone_confirmed_at -- see requirePhoneVerified. */
+  phoneVerified: boolean;
 }
 
 export interface AuthError {
   error: string;
-  status: 401;
+  status: 401 | 403;
 }
 
 export async function requireAuth(
@@ -26,7 +28,22 @@ export async function requireAuth(
     return { error: "Invalid or expired token", status: 401 };
   }
 
-  return { userId: data.user.id, accessToken };
+  return {
+    userId: data.user.id,
+    accessToken,
+    phoneVerified: Boolean(data.user.phone_confirmed_at),
+  };
+}
+
+/**
+ * Every account must verify a phone number, and auth.users.phone is UNIQUE, so
+ * this is what limits a person to one account. Gating it only in the app would
+ * be theatre -- anyone with a valid JWT could call these routes directly -- so
+ * mutating routes check it here as well.
+ */
+export function requirePhoneVerified(auth: AuthResult): AuthError | null {
+  if (auth.phoneVerified) return null;
+  return { error: "phone_verification_required", status: 403 };
 }
 
 export function isAuthError(

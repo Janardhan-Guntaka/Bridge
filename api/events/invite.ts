@@ -1,6 +1,14 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { isAuthError, requireAuth } from "../../lib/auth-middleware";
-import { checkIdempotency } from "../../lib/redis";
+import {
+  isAuthError,
+  requireAuth,
+  requirePhoneVerified,
+} from "../../lib/auth-middleware";
+import {
+  claimIdempotencyKey,
+  releaseIdempotencyKey,
+  saveIdempotentResponse,
+} from "../../lib/redis";
 import { getSupabaseServer } from "../../lib/supabase-server";
 import { inviteRequestSchema } from "../../schemas/api";
 
@@ -14,16 +22,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(auth.status).json({ error: auth.error });
   }
 
+  const unverified = requirePhoneVerified(auth);
+  if (unverified) {
+    return res.status(unverified.status).json({ error: unverified.error });
+  }
+
   const parsed = inviteRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten() });
   }
 
   const idempotencyKey = req.headers["idempotency-key"] as string | undefined;
-  if (idempotencyKey) {
-    const isDuplicate = await checkIdempotency(`invite:${idempotencyKey}`);
-    if (isDuplicate) {
-      return res.status(200).json({ success: true, duplicate: true });
+  // Scoped by user: the key is client-supplied, so an unscoped namespace lets one
+  // user's key collide with another's and silently swallow the second write.
+  const scopedKey = idempotencyKey ? `invite:${auth.userId}:${idempotencyKey}` : null;
+
+  if (scopedKey) {
+    const claim = await claimIdempotencyKey(scopedKey);
+    if (claim.outcome === "replay") {
+      if (claim.response) {
+        return res.status(claim.response.status).json(claim.response.body);
+      }
+      // First request still in flight — nothing to replay yet.
+      return res.status(409).json({ error: "Request already in progress", duplicate: true });
     }
   }
 
@@ -62,6 +83,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     .single();
 
   if (likeError || !like) {
+    if (scopedKey) await releaseIdempotencyKey(scopedKey);
     return res.status(404).json({ error: "Like not found or already processed" });
   }
 
@@ -73,5 +95,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     data: { event_id, role: "joiner", host_id: event.poster_id },
   });
 
-  return res.status(200).json({ success: true, like, role: "joiner" });
+  const payload = { success: true, like, role: "joiner" };
+  if (scopedKey) await saveIdempotentResponse(scopedKey, 200, payload);
+  return res.status(200).json(payload);
 }

@@ -25,7 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const auth = await optionalAuth(req);
 
   if (!auth) {
-    const cacheKey = feedCacheKey(lat, lng, category);
+    const cacheKey = feedCacheKey(lat, lng, category, radius_km);
     const cached = await cacheGet<{ events: ReturnType<typeof rankEvents> }>(cacheKey);
     if (cached) {
       // Re-filter in case cached entries expired since write

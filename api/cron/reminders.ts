@@ -14,14 +14,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const supabase = getSupabaseServer();
   const now = new Date();
-  const oneHourFromNow = new Date(now.getTime() + 60 * 60 * 1000);
-  const windowStart = new Date(oneHourFromNow.getTime() - 15 * 60 * 1000);
+
+  // Pings are ephemeral: `create_event_ping` sets starts_at = now(), so a ping
+  // never sits in the future and the only meaningful deadline is expires_at.
+  // Warn while 15-30 minutes remain; the cron runs every 15 minutes, so a
+  // 15-minute-wide window gives each ping exactly one reminder.
+  const windowStart = new Date(now.getTime() + 15 * 60 * 1000);
+  const windowEnd = new Date(now.getTime() + 30 * 60 * 1000);
 
   const { data: events, error } = await supabase
     .from("events")
-    .select("id, title, starts_at, poster_id")
-    .gte("starts_at", windowStart.toISOString())
-    .lte("starts_at", oneHourFromNow.toISOString())
+    .select("id, title, expires_at, poster_id")
+    .gte("expires_at", windowStart.toISOString())
+    .lt("expires_at", windowEnd.toISOString())
     .in("status", ["open", "full"]);
 
   if (error) {
@@ -45,8 +50,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         name: "bridge/push.send",
         data: {
           user_ids: [...new Set(userIds)],
-          title: "Event starting soon",
-          body: `${event.title} starts in about an hour`,
+          title: "Ping ending soon",
+          body: `${event.title} wraps up in about 20 minutes`,
           data: { event_id: event.id, type: "event_reminder" },
         },
       });
