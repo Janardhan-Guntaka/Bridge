@@ -37,7 +37,7 @@ Then open in Expo Go. Location permission is required for the feed and for dropp
 
 ## User flow
 
-1. Email sign in / sign up
+1. Email or Google sign-in
 2. Display name + interests
 3. Feed of live Pings (`POST /api/feed`)
 4. Host drops a Ping (`POST /api/events/create`)
@@ -46,4 +46,10 @@ Then open in Expo Go. Location permission is required for the feed and for dropp
 7. Joiner confirms (`POST /api/events/confirm`)
 8. Group chat (Supabase `messages` + Realtime)
 
-Google OAuth and phone OTP are not enabled in `supabase/config.toml`.
+Sign-in offers email/password and Google today. Phone OTP and Apple are
+implemented but flagged off in `AUTH_METHODS` (`lib/auth.ts`) — phone lands in
+v1 once an SMS provider is paid for, Apple in v2.
+
+Google uses the browser-based OAuth flow, so it works in Expo Go with no native
+module and no development build. Setup steps are in
+[AUTH_SETUP.md](../AUTH_SETUP.md).
