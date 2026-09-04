@@ -38,6 +38,12 @@ export default function NotificationsScreen() {
             key={item.id}
             onPress={() => {
               void markRead(item.id);
+              // Someone asking to join is only actionable from the queue, so
+              // send the Host straight there rather than to the ping detail.
+              if (item.type === "join_request" && data.event_id) {
+                router.push(`/(app)/ping/${data.event_id}/queue`);
+                return;
+              }
               if (data.chat_id) {
                 router.push(`/(app)/chat/${data.chat_id}`);
                 return;

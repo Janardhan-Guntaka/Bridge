@@ -916,6 +916,7 @@ export type Database = {
         | "reconnect"
         | "report_update"
         | "general"
+        | "join_request"
       reaction_type: "attended" | "no_show" | "great"
       report_status: "pending" | "confirmed" | "dismissed"
     }
@@ -1055,6 +1056,7 @@ export const Constants = {
         "reconnect",
         "report_update",
         "general",
+        "join_request",
       ],
       reaction_type: ["attended", "no_show", "great"],
       report_status: ["pending", "confirmed", "dismissed"],

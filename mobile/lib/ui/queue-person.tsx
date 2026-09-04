@@ -43,10 +43,10 @@ export function QueuePerson({ row, busy, onInvite }: Props) {
       {canInvite ? (
         <View style={styles.action}>
           <Button
-            label={busy ? "Inviting…" : "Invite"}
+            label={busy ? "Adding…" : "Add to Ping"}
             onPress={onInvite}
             disabled={busy}
-            accessibilityHint="Invite this person as a Joiner"
+            accessibilityHint="Give this person a spot. They join straight away."
           />
         </View>
       ) : (

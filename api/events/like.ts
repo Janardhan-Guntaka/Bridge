@@ -73,6 +73,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: "Ping is not open" });
   }
 
+  const { data: existingLike } = await supabase
+    .from("event_likes")
+    .select("status")
+    .eq("event_id", event_id)
+    .eq("user_id", auth.userId)
+    .maybeSingle();
+  const wasAlreadyLiked = Boolean(existingLike);
+
   const { data, error } = await supabase
     .from("event_likes")
     .upsert(
@@ -92,6 +100,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (error) {
     if (scopedKey) await releaseIdempotencyKey(scopedKey);
     return res.status(500).json({ error: error.message });
+  }
+
+  // Tell the Host somebody wants in. Without this the request lands silently in
+  // the queue and the Host has no reason to go and look at it.
+  // Only on a NEW like -- an upsert that just refreshed an existing row must not
+  // re-notify, or re-tapping like spams the Host.
+  if (data && data.status === "liked" && !wasAlreadyLiked) {
+    const { data: liker } = await supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("id", auth.userId)
+      .single();
+
+    const who = liker?.display_name?.trim() || "Someone";
+
+    await supabase.from("notifications").insert({
+      user_id: event.poster_id,
+      type: "join_request",
+      title: `${who} wants to join`,
+      body: `Tap to see who's asking for a spot.`,
+      data: { event_id, user_id: auth.userId, role: "host" },
+    });
   }
 
   const payload = { success: true, like: data };

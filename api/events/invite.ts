@@ -10,7 +10,7 @@ import {
   saveIdempotentResponse,
 } from "../../lib/redis";
 import { getSupabaseServer } from "../../lib/supabase-server";
-import { inviteRequestSchema } from "../../schemas/api";
+import { confirmResponseSchema, inviteRequestSchema } from "../../schemas/api";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") {
@@ -87,15 +87,64 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(404).json({ error: "Like not found or already processed" });
   }
 
+  // The like was already the request to join and this invite is the Host
+  // accepting it, so a third round trip asking the Joiner to confirm again was
+  // pure friction on a ping that expires in minutes. Claim the spot here.
+  //
+  // confirm_event_spot still runs every safety check -- capacity, cooldown,
+  // the invited-status gate -- and creates the group chat on first join, so
+  // nothing is skipped; the Joiner simply no longer has to tap twice.
+  const { data: confirmResult, error: confirmError } = await supabase.rpc(
+    "confirm_event_spot",
+    { p_event_id: event_id, p_user_id: user_id }
+  );
+
+  if (confirmError) {
+    await supabase
+      .from("event_likes")
+      .update({ status: "liked" })
+      .eq("event_id", event_id)
+      .eq("user_id", user_id);
+    if (scopedKey) await releaseIdempotencyKey(scopedKey);
+    return res.status(500).json({ error: confirmError.message });
+  }
+
+  const confirmed = confirmResponseSchema.safeParse(confirmResult);
+
+  if (!confirmed.success || !confirmed.data.success) {
+    // Put the like back so the Host can retry, or pick someone else, instead of
+    // leaving a row stuck in `invited` that nothing will ever move on.
+    await supabase
+      .from("event_likes")
+      .update({ status: "liked" })
+      .eq("event_id", event_id)
+      .eq("user_id", user_id);
+    if (scopedKey) await releaseIdempotencyKey(scopedKey);
+
+    const reason = confirmed.success ? confirmed.data.error : "invalid_rpc_response";
+    return res.status(400).json({ error: reason ?? "could_not_add_joiner" });
+  }
+
   await supabase.from("notifications").insert({
     user_id,
-    type: "invite",
-    title: `${event.activity_emoji} Host invited you`,
-    body: `You're invited as a Joiner: ${event.title}`,
-    data: { event_id, role: "joiner", host_id: event.poster_id },
+    type: "spot_confirmed",
+    title: `${event.activity_emoji} You're in`,
+    body: `${event.title} — you've got a spot. Chat with the Host to meet up.`,
+    data: {
+      event_id,
+      chat_id: confirmed.data.chat_id,
+      role: "joiner",
+      host_id: event.poster_id,
+    },
   });
 
-  const payload = { success: true, like, role: "joiner" };
+  const payload = {
+    success: true,
+    like: { ...like, status: "confirmed" },
+    role: "joiner",
+    chat_id: confirmed.data.chat_id,
+    is_first: confirmed.data.is_first,
+  };
   if (scopedKey) await saveIdempotentResponse(scopedKey, 200, payload);
   return res.status(200).json(payload);
 }

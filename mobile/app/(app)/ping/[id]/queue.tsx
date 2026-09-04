@@ -36,7 +36,7 @@ export default function QueueScreen() {
         title={state.status === "empty" ? "No likes yet" : undefined}
         message={
           state.status === "empty"
-            ? "When someone likes this Ping, they show up here. Invite them to join."
+            ? "When someone asks to join, they show up here. Add them and they’re in."
             : state.status === "error"
               ? state.message
               : undefined
